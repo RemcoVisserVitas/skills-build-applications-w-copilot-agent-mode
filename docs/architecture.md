@@ -28,22 +28,20 @@ OctoFit Tracker is a three-tier application for a school fitness program. The st
 
 ## Implementation decisions
 
-Record your plan here before editing code.
+- Presentation tier decision: Build four React routes with shared `CapabilityCard` loading/error scaffolding and fetch UI components that use `src/api/client.ts`.
+- Logic tier decision: Keep HTTP routing in `src/routes/api.ts` and validation, aggregation, and recommendation behavior in `src/services/octofitService.ts`.
+- Data tier decision: Enforce required fields and defaults with Mongoose in `src/models`; use the shared database configuration and stable seed upserts.
+- Activity tracking approach: Validate positive minutes and existing user/team references, compute points from minutes, and store the creation timestamp.
+- Team management approach: Require a name and mascot, default members to an empty array, validate member ObjectIds and preserve submitted team data.
+- Leaderboard approach: Aggregate activity points by team, include teams with zero points, sort by points descending, and assign a 1-based rank.
+- Workout suggestions approach: Match a workout to the user's fitness goal or latest activity focus and include an explanatory reason.
 
-- Presentation tier decision:
-- Logic tier decision:
-- Data tier decision:
-- Activity tracking approach:
-- Team management approach:
-- Leaderboard approach:
-- Workout suggestions approach:
+## Test plan.
 
-## Test plan
+The commands below passed after implementation.
 
-Record the commands you run and what each failure means.
-
-- Data-tier command: `npm run test:data --prefix octofit-tracker/backend`
-- API command: `npm run test:api --prefix octofit-tracker/backend`
-- Frontend command: `npm test --prefix octofit-tracker/frontend`
-- Backend build command: `npm run build --prefix octofit-tracker/backend`
-- Frontend build command: `npm run build --prefix octofit-tracker/frontend`
+- Data-tier command: `npm run test:data --prefix octofit-tracker/backend` - 5 tests passed; confirms validation and idempotent seeding.
+- API command: `npm run test:api --prefix octofit-tracker/backend` - 4 tests passed; confirms activities, teams, leaderboard, and workout suggestions.
+- Frontend command: `npm test --prefix octofit-tracker/frontend` - 15 tests passed; confirms loading, success, empty, error, and routing behavior.
+- Backend build command: `npm run build --prefix octofit-tracker/backend` - passed TypeScript validation.
+- Frontend build command: `npm run build --prefix octofit-tracker/frontend` - passed TypeScript and Vite production build validation.
