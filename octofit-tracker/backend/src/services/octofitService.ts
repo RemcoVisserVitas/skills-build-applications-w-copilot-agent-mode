@@ -128,9 +128,6 @@ export async function suggestWorkouts(userEmail: string) {
     yoga: 'mobility',
   };
 
-  const activityDerivedFocus = recentActivity
-    ? activityFocus[recentActivity.type.toLowerCase()]
-    : undefined;
   
   const workouts = await Workout.find().lean();
   const recentFocus = recentActivity
