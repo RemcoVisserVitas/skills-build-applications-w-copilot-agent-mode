@@ -2,7 +2,7 @@ import { CapabilityCard } from './CapabilityCard.js';
 import { useEffect, useState } from 'react';
 import { getJson } from '../api/client.js';
 
-type LeaderboardEntry = { teamName: string; totalPoints: number; rank: number };
+type LeaderboardEntry = { teamId: string; teamName: string; totalPoints: number; rank: number };
 
 export default function Leaderboard() {
   const [entries, setEntries] = useState<LeaderboardEntry[] | null>(null);
@@ -21,7 +21,7 @@ export default function Leaderboard() {
       {!error && entries && entries.length > 0 && (
         <ol className="list-group list-group-numbered">
           {entries.map((entry) => (
-            <li className="list-group-item" key={entry.teamName}>
+            <li className="list-group-item" key={entry.teamId}>
               {entry.teamName}: {entry.totalPoints} points
             </li>
           ))}

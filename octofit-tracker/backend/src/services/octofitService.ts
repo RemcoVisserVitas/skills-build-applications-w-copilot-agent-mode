@@ -2,6 +2,7 @@ import { Activity, Team, User, Workout } from '../models/index.js';
 import mongoose from 'mongoose';
 
 type InputRecord = Record<string, unknown>;
+let teamCreationQueue: Promise<unknown> = Promise.resolve();
 
 function statusError(status: number, message: string) {
   return Object.assign(new Error(message), { status });
@@ -53,7 +54,7 @@ export async function listTeams() {
   return Team.find().lean();
 }
 
-export async function createTeam(input: unknown) {
+async function createTeamAndReconcileMembership(input: unknown) {
   if (!isInputRecord(input)) throw statusError(400, 'Team data is required');
 
   const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -82,6 +83,12 @@ export async function createTeam(input: unknown) {
   }
 
   return Team.findById(team._id).lean();
+}
+
+export function createTeam(input: unknown) {
+  const operation = teamCreationQueue.then(() => createTeamAndReconcileMembership(input));
+  teamCreationQueue = operation.then(() => undefined, () => undefined);
+  return operation;
 }
 
 export async function getLeaderboard() {
@@ -120,12 +127,21 @@ export async function suggestWorkouts(userEmail: string) {
     strength: 'strength',
     yoga: 'mobility',
   };
+
   const activityDerivedFocus = recentActivity
     ? activityFocus[recentActivity.type.toLowerCase()]
     : undefined;
+  
+  const workouts = await Workout.find().lean();
+  const recentFocus = recentActivity
+    ? activityFocus[recentActivity.type.toLowerCase()]
+    : undefined;
+  const activityDerivedFocus = workouts.some((workout) => workout.focus.toLowerCase() === recentFocus)
+    ? recentFocus
+    : undefined;
+  
   const preferredFocus = activityDerivedFocus ?? user.fitnessGoal.toLowerCase();
 
-  const workouts = await Workout.find().lean();
   const matching = workouts.filter((workout) => workout.focus.toLowerCase() === preferredFocus);
   const ordered = [...matching, ...workouts.filter((workout) => workout.focus.toLowerCase() !== preferredFocus)];
   return ordered.map((workout) => {

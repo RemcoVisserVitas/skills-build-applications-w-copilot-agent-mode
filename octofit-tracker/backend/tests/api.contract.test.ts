@@ -70,11 +70,25 @@ describe('OctoFit API contract', () => {
     expect(octocats).toMatchObject({ name: 'Octocats', mascot: 'Mona' });
     expect(octocats.members.map((id: string) => id.toString())).toContain(member._id.toString());
   });
+  it('serializes concurrent team memberships for one user', async () => {
+    const member = await User.create({ name: 'Concurrent', email: 'concurrent@example.com', fitnessGoal: 'endurance' });
+
+    const [first, second] = await Promise.all([
+      request(app).post('/api/teams').send({ name: 'Team A', mascot: 'A', members: [member._id.toString()] }),
+      request(app).post('/api/teams').send({ name: 'Team B', mascot: 'B', members: [member._id.toString()] }),
+    ]);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const updatedMember = await User.findById(member._id);
+    const teams = await Team.find({ members: member._id }).lean();
+    expect(teams).toHaveLength(1);
+    expect(teams[0]._id.toString()).toBe(updatedMember?.team?.toString());
+  });
   it('orders leaderboard entries by total points', async () => {
     const mona = await createUserAndTeam('Mona', 'mona@example.com', 'Mona', 'Octocats');
     const hubot = await createUserAndTeam('Hubot', 'hubot@example.com', 'Hubot', 'Robocats');
-    const goalOnly = await createUserAndTeam('Goal Only', 'goal@example.com', 'Mona', 'Octocats');
-    await User.updateOne({ _id: goalOnly.user._id }, { $set: { fitnessGoal: 'strength' } });
+    const duplicateNameTeam = await Team.create({ name: 'Octocats', mascot: 'Duplicate', members: [] });
     await Activity.create([
       { user: mona.user._id, team: mona.team._id, type: 'run', minutes: 25, points: 25, occurredAt: new Date() },
       { user: hubot.user._id, team: hubot.team._id, type: 'cycle', minutes: 20, points: 20, occurredAt: new Date() },
@@ -82,9 +96,10 @@ describe('OctoFit API contract', () => {
     ]);
     const response = await request(app).get('/api/leaderboard');
     expect(response.status).toBe(200);
-    expect(response.body.leaderboard.map(({ teamName, totalPoints, rank }: { teamName: string; totalPoints: number; rank: number }) => ({ teamName, totalPoints, rank }))).toEqual([
-      { teamName: 'Robocats', totalPoints: 35, rank: 1 },
-      { teamName: 'Octocats', totalPoints: 25, rank: 2 },
+    expect(response.body.leaderboard.map(({ teamId, teamName, totalPoints, rank }: { teamId: string; teamName: string; totalPoints: number; rank: number }) => ({ teamId, teamName, totalPoints, rank }))).toEqual([
+      { teamId: hubot.team._id.toString(), teamName: 'Robocats', totalPoints: 35, rank: 1 },
+      { teamId: mona.team._id.toString(), teamName: 'Octocats', totalPoints: 25, rank: 2 },
+      { teamId: duplicateNameTeam._id.toString(), teamName: 'Octocats', totalPoints: 0, rank: 3 },
     ]);
   });
   it('suggests workouts that match each user activity pattern', async () => {
