@@ -93,22 +93,17 @@ export function createTeam(input: unknown) {
 
 export async function getLeaderboard() {
   const [teams, activities] = await Promise.all([Team.find().lean(), Activity.find().lean()]);
-  const teamNames = new Map<string, string>();
-  for (const team of teams) {
-    teamNames.set(team._id.toString(), team.name);
-  }
-
   const totals = new Map<string, number>();
   for (const activity of activities) {
-    const teamName = teamNames.get(activity.team.toString());
-    if (teamName) totals.set(teamName, (totals.get(teamName) ?? 0) + activity.points);
+    const teamId = activity.team.toString();
+    totals.set(teamId, (totals.get(teamId) ?? 0) + activity.points);
   }
 
-  const uniqueTeamNames = [...new Set(teams.map((team) => team.name))];
-  return uniqueTeamNames
-    .map((teamName) => ({
-      teamName,
-      totalPoints: totals.get(teamName) ?? 0,
+  return teams
+    .map((team) => ({
+      teamId: team._id.toString(),
+      teamName: team.name,
+      totalPoints: totals.get(team._id.toString()) ?? 0,
     }))
     .sort((left, right) => right.totalPoints - left.totalPoints || left.teamName.localeCompare(right.teamName))
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
@@ -128,7 +123,6 @@ export async function suggestWorkouts(userEmail: string) {
     yoga: 'mobility',
   };
 
-  
   const workouts = await Workout.find().lean();
   const recentFocus = recentActivity
     ? activityFocus[recentActivity.type.toLowerCase()]

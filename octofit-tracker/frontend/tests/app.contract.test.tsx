@@ -27,7 +27,12 @@ describe('OctoFit presentation contract', () => {
       const url = String(input);
       if (url.includes('/api/activities')) return new Response(JSON.stringify({ activities: [{ type: 'run', minutes: 30, points: 30 }] }), { status: 200 });
       if (url.includes('/api/teams')) return new Response(JSON.stringify({ teams: [{ name: 'Octocats', members: ['Mona'] }] }), { status: 200 });
-      if (url.includes('/api/leaderboard')) return new Response(JSON.stringify({ leaderboard: [{ teamId: 'octocats-id', teamName: 'Octocats', totalPoints: 90, rank: 1 }] }), { status: 200 });
+      if (url.includes('/api/leaderboard')) return new Response(JSON.stringify({
+        leaderboard: [
+          { teamId: 'octocats-one', teamName: 'Octocats', totalPoints: 90, rank: 1 },
+          { teamId: 'octocats-two', teamName: 'Octocats', totalPoints: 70, rank: 2 },
+        ],
+      }), { status: 200 });
       if (/\/api\/workouts\/suggestions\/mona(%40|@)example\.com$/.test(url)) return new Response(JSON.stringify({ suggestions: [{ title: 'Intervals', reason: 'Build endurance' }] }), { status: 200 });
       return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
     }));
@@ -45,6 +50,8 @@ describe('OctoFit presentation contract', () => {
     teams.unmount();
     const leaderboard = renderRoute('/leaderboard');
     await waitFor(() => expect(screen.getByText(/90/)).toBeInTheDocument());
+    expect(screen.getAllByText(/Octocats/)).toHaveLength(2);
+    expect(screen.getByText(/70/)).toBeInTheDocument();
     leaderboard.unmount();
     renderRoute('/workouts');
     await waitFor(() => expect(screen.getByText(/Intervals/)).toBeInTheDocument());
