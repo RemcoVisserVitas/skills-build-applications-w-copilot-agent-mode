@@ -65,33 +65,50 @@ export async function createTeam(input: unknown) {
   if (!Array.isArray(members) || members.some((member) => !wellFormedObjectId(member))) {
     throw statusError(400, 'Team members must be valid user IDs');
   }
-  const existingMembers = await User.find({ _id: { $in: members } }).select('_id').lean();
-  if (existingMembers.length !== members.length) {
+  const memberIds = [...new Set(members)];
+  const existingMembers = await User.find({ _id: { $in: memberIds } }).select('_id team').lean();
+  if (existingMembers.length !== memberIds.length) {
     throw statusError(404, 'One or more team members were not found');
   }
 
-  return Team.create({ name, mascot, members });
+  const team = await Team.create({ name, mascot, members: [] });
+  if (memberIds.length > 0) {
+    await Team.updateMany(
+      { _id: { $ne: team._id }, members: { $in: memberIds } },
+      { $pull: { members: { $in: memberIds } } },
+    );
+    await Team.updateOne({ _id: team._id }, { $addToSet: { members: { $each: memberIds } } });
+    await User.updateMany({ _id: { $in: memberIds } }, { $set: { team: team._id } });
+  }
+
+  return Team.findById(team._id).lean();
 }
 
 export async function getLeaderboard() {
   const [teams, activities] = await Promise.all([Team.find().lean(), Activity.find().lean()]);
-  const totals = new Map<string, number>();
-  for (const activity of activities) {
-    const teamId = activity.team.toString();
-    totals.set(teamId, (totals.get(teamId) ?? 0) + activity.points);
+  const teamNames = new Map<string, string>();
+  for (const team of teams) {
+    teamNames.set(team._id.toString(), team.name);
   }
 
-  return teams
-    .map((team) => ({
-      teamName: team.name,
-      totalPoints: totals.get(team._id.toString()) ?? 0,
+  const totals = new Map<string, number>();
+  for (const activity of activities) {
+    const teamName = teamNames.get(activity.team.toString());
+    if (teamName) totals.set(teamName, (totals.get(teamName) ?? 0) + activity.points);
+  }
+
+  const uniqueTeamNames = [...new Set(teams.map((team) => team.name))];
+  return uniqueTeamNames
+    .map((teamName) => ({
+      teamName,
+      totalPoints: totals.get(teamName) ?? 0,
     }))
     .sort((left, right) => right.totalPoints - left.totalPoints || left.teamName.localeCompare(right.teamName))
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
 }
 
 export async function suggestWorkouts(userEmail: string) {
-  const normalizedEmail = decodeURIComponent(userEmail).trim().toLowerCase();
+  const normalizedEmail = userEmail.trim().toLowerCase();
   const user = await User.findOne({ email: normalizedEmail }).lean();
   if (!user) throw statusError(404, 'User was not found');
 
@@ -103,19 +120,30 @@ export async function suggestWorkouts(userEmail: string) {
     strength: 'strength',
     yoga: 'mobility',
   };
-  const preferredFocus = recentActivity
-    ? activityFocus[recentActivity.type.toLowerCase()] ?? user.fitnessGoal.toLowerCase()
-    : user.fitnessGoal.toLowerCase();
+  const activityDerivedFocus = recentActivity
+    ? activityFocus[recentActivity.type.toLowerCase()]
+    : undefined;
+  const preferredFocus = activityDerivedFocus ?? user.fitnessGoal.toLowerCase();
 
   const workouts = await Workout.find().lean();
   const matching = workouts.filter((workout) => workout.focus.toLowerCase() === preferredFocus);
   const ordered = [...matching, ...workouts.filter((workout) => workout.focus.toLowerCase() !== preferredFocus)];
-  return ordered.map((workout) => ({
-    ...workout,
-    reason: recentActivity
-      ? `Matches your recent ${recentActivity.type} activity and ${preferredFocus} goal`
-      : `Matches your ${preferredFocus} fitness goal`,
-  }));
+  return ordered.map((workout) => {
+    const workoutFocus = workout.focus.toLowerCase();
+    let reason: string;
+
+    if (workoutFocus === preferredFocus && activityDerivedFocus) {
+      reason = `Matches your recent ${recentActivity?.type} activity with a ${workout.focus.toLowerCase()} focus`;
+    } else if (workoutFocus === preferredFocus) {
+      reason = `Matches your ${preferredFocus} fitness goal`;
+    } else if (recentActivity) {
+      reason = `Alternative ${workout.focus.toLowerCase()} suggestion; it does not match your recent ${recentActivity.type} activity or ${preferredFocus} focus`;
+    } else {
+      reason = `Alternative ${workout.focus.toLowerCase()} suggestion; it does not match your ${preferredFocus} fitness goal`;
+    }
+
+    return { ...workout, reason };
+  });
 }
 
 export { User };

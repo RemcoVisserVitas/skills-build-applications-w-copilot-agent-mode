@@ -53,19 +53,28 @@ describe('OctoFit API contract', () => {
   });
   it('creates teams and exposes members', async () => {
     const member = await User.create({ name: 'Mona', email: 'mona@example.com', fitnessGoal: 'endurance' });
+    const previousTeam = await Team.create({ name: 'Previous team', mascot: 'Hubot', members: [member._id] });
+    await User.updateOne({ _id: member._id }, { $set: { team: previousTeam._id } });
     const invalid = await request(app).post('/api/teams').send({ mascot: 'Mona' });
     expect(invalid.status).toBe(400);
     const created = await request(app).post('/api/teams').send({ name: 'Octocats', mascot: 'Mona', members: [member._id.toString()] });
     expect(created.status).toBe(201);
     expect(created.body.team).toMatchObject({ name: 'Octocats', mascot: 'Mona' });
+    const updatedMember = await User.findById(member._id);
+    const retainedPreviousTeam = await Team.findById(previousTeam._id);
+    expect(updatedMember?.team?.toString()).toBe(created.body.team._id);
+    expect(retainedPreviousTeam?.members.map((id) => id.toString())).not.toContain(member._id.toString());
     const listed = await request(app).get('/api/teams');
-    expect(listed.body.teams).toHaveLength(1);
-    expect(listed.body.teams[0]).toMatchObject({ name: 'Octocats', mascot: 'Mona' });
-    expect(listed.body.teams[0].members.map((id: string) => id.toString())).toContain(member._id.toString());
+    expect(listed.body.teams).toHaveLength(2);
+    const octocats = listed.body.teams.find((team: { name: string }) => team.name === 'Octocats');
+    expect(octocats).toMatchObject({ name: 'Octocats', mascot: 'Mona' });
+    expect(octocats.members.map((id: string) => id.toString())).toContain(member._id.toString());
   });
   it('orders leaderboard entries by total points', async () => {
     const mona = await createUserAndTeam('Mona', 'mona@example.com', 'Mona', 'Octocats');
     const hubot = await createUserAndTeam('Hubot', 'hubot@example.com', 'Hubot', 'Robocats');
+    const goalOnly = await createUserAndTeam('Goal Only', 'goal@example.com', 'Mona', 'Octocats');
+    await User.updateOne({ _id: goalOnly.user._id }, { $set: { fitnessGoal: 'strength' } });
     await Activity.create([
       { user: mona.user._id, team: mona.team._id, type: 'run', minutes: 25, points: 25, occurredAt: new Date() },
       { user: hubot.user._id, team: hubot.team._id, type: 'cycle', minutes: 20, points: 20, occurredAt: new Date() },
@@ -81,6 +90,9 @@ describe('OctoFit API contract', () => {
   it('suggests workouts that match each user activity pattern', async () => {
     const mona = await createUserAndTeam('Mona', 'mona@example.com', 'Mona', 'Octocats');
     const hubot = await createUserAndTeam('Hubot', 'hubot@example.com', 'Hubot', 'Robocats');
+    await User.create({ name: 'Percent Fit', email: 'mona%fit@example.com', fitnessGoal: 'endurance' });
+    await User.create({ name: 'Encoded Literal', email: 'mona%40@example.com', fitnessGoal: 'endurance' });
+    await User.create({ name: 'Goal Only', email: 'goal@example.com', fitnessGoal: 'strength' });
     await User.updateOne({ _id: hubot.user._id }, { $set: { fitnessGoal: 'strength' } });
     await Activity.create([
       { user: mona.user._id, team: mona.team._id, type: 'run', minutes: 40, points: 40, occurredAt: new Date() },
@@ -93,11 +105,31 @@ describe('OctoFit API contract', () => {
 
     const monaResponse = await request(app).get('/api/workouts/suggestions/mona%40example.com');
     expect(monaResponse.status).toBe(200);
-    expect(monaResponse.body.suggestions[0]).toMatchObject({ title: 'Intervals', focus: 'endurance', reason: expect.stringMatching(/run|endurance|activity/i) });
+    expect(monaResponse.body.suggestions[0]).toMatchObject({
+      title: 'Intervals',
+      focus: 'endurance',
+      reason: expect.stringMatching(/recent run activity.*endurance focus/i),
+    });
+    expect(monaResponse.body.suggestions[1].reason).toMatch(/Alternative strength suggestion/i);
+
+    const percentResponse = await request(app).get('/api/workouts/suggestions/mona%25fit%40example.com');
+    expect(percentResponse.status).toBe(200);
+
+    const literalPercentResponse = await request(app).get('/api/workouts/suggestions/mona%2540%40example.com');
+    expect(literalPercentResponse.status).toBe(200);
 
     const hubotResponse = await request(app).get('/api/workouts/suggestions/hubot%40example.com');
     expect(hubotResponse.status).toBe(200);
-    expect(hubotResponse.body.suggestions[0]).toMatchObject({ title: 'Strength Circuit', focus: 'strength', reason: expect.stringMatching(/strength|activity/i) });
+    expect(hubotResponse.body.suggestions[0]).toMatchObject({
+      title: 'Strength Circuit',
+      focus: 'strength',
+      reason: expect.stringMatching(/recent strength activity.*strength focus/i),
+    });
+    expect(hubotResponse.body.suggestions[1].reason).toMatch(/Alternative endurance suggestion/i);
+
+    const goalResponse = await request(app).get('/api/workouts/suggestions/goal%40example.com');
+    expect(goalResponse.status).toBe(200);
+    expect(goalResponse.body.suggestions[0].reason).toMatch(/strength fitness goal/i);
 
     const unknownResponse = await request(app).get('/api/workouts/suggestions/nobody%40example.com');
     expect(unknownResponse.status).toBeGreaterThanOrEqual(400);
